@@ -6,16 +6,16 @@ defaultContentLanguageInSubdir = false
 
 [languages]
   [languages.zh]
-    languageName = "中"
-    languageCode = "zh-TW"
+    label = "中"
+    locale = "zh-TW"
     weight = 1
     title = "打開—當代藝術工作站"
     contentDir = "content/zh"
     [languages.zh.params]
       description = "打開—當代藝術工作站，位於台南的獨立當代藝術空間，致力於國際藝術交流、展覽與駐村計畫。"
   [languages.en]
-    languageName = "EN"
-    languageCode = "en"
+    label = "EN"
+    locale = "en"
     weight = 2
     title = "Open Contemporary Art Center"
     contentDir = "content/en"

@@ -64,7 +64,7 @@ git push -u origin main
 
 | Variable name | Value |
 |---------------|-------|
-| `HUGO_VERSION` | `0.147.0` |
+| `HUGO_VERSION` | `0.173.1` |
 
 點 **Save and Deploy**，等待第一次建構完成。
 

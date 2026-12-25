@@ -11,7 +11,7 @@
 
 | 項目 | 工具 |
 |------|------|
-| 靜態產生器 | Hugo `0.147.0` |
+| 靜態產生器 | Hugo `0.173.1` |
 | 主機 | Cloudflare Pages（自動建構） |
 | 網域 | ocac.tw |
 | 版本控管 | GitHub `mashbean/ocac-website` |
