@@ -24,8 +24,9 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
-from typing import List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -41,10 +42,13 @@ STATIC_IMAGES_DIR = REPO_ROOT / "static" / "images" / "gdrive"
 CREDENTIALS_FILE = REPO_ROOT / "scripts" / "gdrive_credentials.json"
 TOKEN_FILE = REPO_ROOT / "scripts" / "gdrive_token.json"
 
-SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
+# 必須與 gdrive_auth.py 授權的範圍一致，否則 token 過期後無法自動更新（invalid_scope）
+SCOPES = ["https://www.googleapis.com/auth/drive"]
 
-# Google Drive 根資料夾 ID（設定環境變數 GDRIVE_ROOT_FOLDER_ID）
-GDRIVE_ROOT_FOLDER_ID = os.environ.get("GDRIVE_ROOT_FOLDER_ID", "")
+# Google Drive 根資料夾 ID，預設為「OCAC網站更新與協作」（可用環境變數 GDRIVE_ROOT_FOLDER_ID 覆寫）
+GDRIVE_ROOT_FOLDER_ID = (
+    os.environ.get("GDRIVE_ROOT_FOLDER_ID") or "179KnBYYrge8Ki8HooHE7eqP2q4AayRIp"
+)
 
 SECTIONS = ["archive", "artists", "artspaces"]
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
@@ -455,9 +459,53 @@ MAKERS = {
 }
 
 
+# ── 未填寫範本偵測 ─────────────────────────────────────────────────────────────
+
+# 範本中的提示文字，留在文件裡代表還沒填完
+PLACEHOLDER_MARKERS = ("（在此填入", "(Enter English")
+
+CONTENT_HEADERS = {
+    "archive": ("中文內容", "English Content"),
+    "artists": ("中文介紹", "English Bio"),
+    "artspaces": ("中文介紹", "English Description"),
+}
+
+
+def article_bodies(text: str, section: str) -> Tuple[str, ...]:
+    """回傳（中文內文, 英文內文），空白正規化後用於比對。"""
+    return tuple(
+        " ".join(parse_section_content(text, header).split())
+        for header in CONTENT_HEADERS[section]
+    )
+
+
+def exists_on_site(section: str, slug: str) -> bool:
+    return any((CONTENT_DIR / lang / section / f"{slug}.md").exists() for lang in ("zh", "en"))
+
+
+def find_unfilled(texts: Dict[str, str], section: str) -> Dict[str, str]:
+    """
+    找出還沒填寫的文章，回傳 {slug: 原因}。
+    只檢查網站上還沒有的文章，既有文章一律照常同步。
+    """
+    bodies = {slug: article_bodies(text, section) for slug, text in texts.items()}
+    counts = Counter(b for b in bodies.values() if any(b))
+    unfilled = {}
+    for slug, body in bodies.items():
+        if exists_on_site(section, slug):
+            continue
+        if not any(body):
+            unfilled[slug] = "沒有內文"
+        elif any(marker in part for part in body for marker in PLACEHOLDER_MARKERS):
+            unfilled[slug] = "仍有範本提示文字"
+        elif counts[body] > 1:
+            unfilled[slug] = "內文與其他文章完全相同"
+    return unfilled
+
+
 # ── 核心同步邏輯 ───────────────────────────────────────────────────────────────
 
-def sync_article(service, section: str, article_folder: dict, dry_run: bool) -> bool:
+def sync_article(service, section: str, slug: str, children: List[dict], text: str, dry_run: bool) -> bool:
     """
     同步單篇文章資料夾。Drive 結構：
       <slug-folder>/
@@ -465,18 +513,6 @@ def sync_article(service, section: str, article_folder: dict, dry_run: bool) -> 
         images/                       ← 可選
     輸出：content/zh/<section>/<slug>.md 與 content/en/<section>/<slug>.md
     """
-    folder_id = article_folder["id"]
-    folder_name = article_folder["name"]
-    slug = to_slug(folder_name)
-    children = list_children(service, folder_id)
-
-    content_file = find_content_file(children)
-    if content_file is None:
-        print(f"  [跳過] {section}/{folder_name}：找不到內容文件")
-        return False
-
-    text = get_content_text(service, content_file)
-
     images_folder = next(
         (
             f for f in children
@@ -560,58 +596,49 @@ def sync_section(service, root_id: str, section: str, dry_run: bool) -> Tuple[in
         print("  （沒有文章資料夾）")
         return 0, set()
 
+    # 先讀取全部內容，才能比對出哪些是還沒填寫的範本
     synced_slugs: Set[str] = set()
-    total = 0
+    loaded: Dict[str, Tuple[List[dict], str]] = {}
     for af in article_folders:
-        synced_slugs.add(to_slug(af["name"]))
-        if sync_article(service, section, af, dry_run):
+        slug = to_slug(af["name"])
+        synced_slugs.add(slug)
+        children = list_children(service, af["id"])
+        content_file = find_content_file(children)
+        if content_file is None:
+            print(f"  [跳過] {section}/{af['name']}：找不到內容文件")
+            continue
+        loaded[slug] = (children, get_content_text(service, content_file))
+
+    unfilled = find_unfilled({slug: text for slug, (_, text) in loaded.items()}, section)
+
+    total = 0
+    for slug, (children, text) in loaded.items():
+        if slug in unfilled:
+            continue
+        if sync_article(service, section, slug, children, text, dry_run):
             total += 1
+
+    if unfilled:
+        print(f"\n  [跳過] {len(unfilled)} 篇尚未填寫，不會發布：")
+        for slug, reason in sorted(unfilled.items()):
+            print(f"     {section}/{slug}（{reason}）")
     return total, synced_slugs
 
 
-def check_orphans(section: str, synced_slugs: Set[str], dry_run: bool, ci_mode: bool) -> bool:
-    """
-    找出 Hugo 裡有、但 Drive 上已不存在的文章（可能被誤刪）。
-    dry_run 或 ci_mode 下只列出清單，不刪除。
-    回傳是否有刪除動作發生。
-    """
-    orphans: List[Path] = []
-    for lang in ("zh", "en"):
-        section_dir = CONTENT_DIR / lang / section
-        if not section_dir.exists():
-            continue
-        for md_file in section_dir.glob("*.md"):
-            if md_file.stem == "_index":
-                continue
-            if md_file.stem not in synced_slugs:
-                orphans.append(md_file)
-
+def report_orphans(section: str, synced_slugs: Set[str]) -> None:
+    """列出 Hugo 裡有、但 Drive 上找不到的文章。只列出，不刪除。"""
+    orphans = [
+        f
+        for lang in ("zh", "en")
+        for f in (CONTENT_DIR / lang / section).glob("*.md")
+        if f.stem != "_index" and f.stem not in synced_slugs
+    ]
     if not orphans:
-        return False
+        return
 
-    print(f"\n⚠️  偵測到 {len(orphans)} 個文章在 Hugo 裡存在，但 Drive 上找不到對應資料夾：")
+    print(f"\nℹ️  {len(orphans)} 個文章檔案只存在於網站，Drive 上沒有對應資料夾（不會刪除）：")
     for f in sorted(orphans):
         print(f"   {f.relative_to(REPO_ROOT)}")
-
-    if dry_run:
-        print("  → [dry-run] 略過刪除。")
-        return False
-
-    if ci_mode:
-        print("  → [自動模式] 不執行刪除，請手動確認後處理。")
-        return False
-
-    print("\n這些文章可能是在 Drive 上被誤刪，或是尚未匯出到 Drive。")
-    print("輸入 'yes' 刪除這些 Hugo 文章；輸入其他任意鍵取消：", end=" ")
-    answer = input().strip().lower()
-    if answer != "yes":
-        print("  → 已取消，文章保留。")
-        return False
-
-    for f in orphans:
-        f.unlink()
-        print(f"  [刪除] {f.relative_to(REPO_ROOT)}")
-    return True
 
 
 # ── Git 操作 ──────────────────────────────────────────────────────────────────
@@ -637,31 +664,21 @@ def main():
     parser = argparse.ArgumentParser(description="OCAC Google Drive → Hugo 同步")
     parser.add_argument("--dry-run", action="store_true", help="只列出會做的事，不實際寫入")
     parser.add_argument("--section", choices=SECTIONS, default=None, help="只同步指定 section")
-    parser.add_argument("--ci", action="store_true", help="CI 模式：不互動，孤兒文章只列出不刪除")
+    parser.add_argument("--ci", action="store_true", help="保留相容用；腳本已不會詢問或刪除文章")
     args = parser.parse_args()
-
-    if not GDRIVE_ROOT_FOLDER_ID:
-        print(
-            "[錯誤] 請設定環境變數 GDRIVE_ROOT_FOLDER_ID，\n"
-            "或在 scripts/gdrive_sync.py 頂部的設定區直接填入資料夾 ID。\n"
-            f"新的協作資料夾 ID：179KnBYYrge8Ki8HooHE7eqP2q4AayRIp"
-        )
-        sys.exit(1)
 
     service = get_drive_service()
     sections = [args.section] if args.section else SECTIONS
 
     total_changed = 0
-    has_deletion = False
 
     for section in sections:
         changed, synced_slugs = sync_section(service, GDRIVE_ROOT_FOLDER_ID, section, args.dry_run)
         total_changed += changed
-        if check_orphans(section, synced_slugs, args.dry_run, args.ci):
-            has_deletion = True
+        report_orphans(section, synced_slugs)
 
     print(f"\n共有 {total_changed} 篇文章有變更。")
-    if total_changed > 0 or has_deletion:
+    if total_changed > 0:
         git_commit_and_push(args.dry_run)
 
 
