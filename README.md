@@ -1,6 +1,6 @@
 # OCAC 打開—當代藝術工作站 網站
 
-> [ocac.tw](https://ocac.tw) — Open Contemporary Art Center, Tainan / Taipei, Taiwan
+> [ocac.tw](https://ocac.tw) — Open Contemporary Art Center, Taipei, Taiwan
 
 中英雙語靜態網站，以 [Hugo](https://gohugo.io) 生成，部署於 Cloudflare Pages。
 內容自原 Joomla/K2 網站遷移，並補齊 2020–2025 年度結案報告的活動紀錄。
