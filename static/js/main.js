@@ -93,99 +93,94 @@
   });
 
   // ---------- Archive Year Switcher ----------
+  // 年份記在網址的 #2016，因此可分享、可用新分頁開啟，返回時也會回到同一年
   var switcher = document.getElementById('year-switcher');
-  if (switcher) {
-    var swYears = switcher.dataset.years.split(',');
-    var swTrack = document.getElementById('year-track');
+  var swLinks = switcher ? Array.prototype.slice.call(switcher.querySelectorAll('.year-link')) : [];
+  if (swLinks.length) {
     var swStage = document.getElementById('year-stage');
-    var swIdx   = 0;
+    var swIdx   = -1;
 
-    function makePill(i, isActive) {
-      var pill = document.createElement('button');
-      pill.className = 'year-dot' + (isActive ? ' is-active' : '');
-      pill.textContent = swYears[i];
-      pill.setAttribute('aria-label', swYears[i]);
-      (function(captured) {
-        pill.addEventListener('click', function() { swShow(captured); });
-      }(i));
-      return pill;
-    }
+    var indexFromHash = function() {
+      var year = window.location.hash.slice(1);
+      for (var i = 0; i < swLinks.length; i++) {
+        if (swLinks[i].dataset.year === year) return i;
+      }
+      return -1;
+    };
 
-    function makeDot(opacity) {
-      var span = document.createElement('span');
-      span.className = 'year-sep-dot';
-      span.style.opacity = opacity;
-      return span;
-    }
+    // Keep the selected year visible inside the scrollable list
+    var revealYear = function() {
+      var link = swLinks[swIdx];
+      var box  = switcher.getBoundingClientRect();
+      var rect = link.getBoundingClientRect();
+      switcher.scrollLeft += rect.left - box.left - (box.width - rect.width) / 2;
+    };
 
-    function appendDots(opacities) {
-      opacities.forEach(function(op) { swTrack.appendChild(makeDot(op)); });
-    }
-
-    // Render: [hint···] [prev] [···→active] [active] [active→···] [next] [···hint]
-    // Dots fade outward from the active pill; outermost hint if more years exist
-    function buildTrack(idx) {
-      swTrack.innerHTML = '';
-      var hasPrev     = idx > 0;
-      var hasNext     = idx < swYears.length - 1;
-      var hasMorePrev = idx > 1;
-      var hasMoreNext = idx < swYears.length - 2;
-
-      // Hint dots: further year beyond prev
-      if (hasPrev && hasMorePrev) appendDots([0.08, 0.13, 0.2]);
-
-      // Prev pill
-      if (hasPrev) swTrack.appendChild(makePill(idx - 1, false));
-
-      // Connecting dots: fade in toward active
-      if (hasPrev) appendDots([0.22, 0.38, 0.55]);
-
-      // Active pill
-      swTrack.appendChild(makePill(idx, true));
-
-      // Connecting dots: fade out away from active
-      if (hasNext) appendDots([0.55, 0.38, 0.22]);
-
-      // Next pill
-      if (hasNext) swTrack.appendChild(makePill(idx + 1, false));
-
-      // Hint dots: further year beyond next
-      if (hasNext && hasMoreNext) appendDots([0.2, 0.13, 0.08]);
-    }
-
-    function swShow(idx) {
+    var swShow = function(idx) {
+      if (idx === swIdx) return;
       var outgoing = swStage.querySelector('.year-section.is-active');
-      var incoming = document.getElementById('year-' + swYears[idx]);
+      var incoming = document.getElementById('year-' + swLinks[idx].dataset.year);
       if (!incoming) return;
 
-      if (outgoing && outgoing !== incoming) {
+      if (outgoing) {
         outgoing.classList.remove('is-active');
         outgoing.classList.add('is-leaving');
         setTimeout(function() { outgoing.classList.remove('is-leaving'); }, 220);
       }
-
+      incoming.classList.remove('is-leaving');
       incoming.classList.add('is-active');
+
+      swLinks.forEach(function(link, i) {
+        link.classList.toggle('is-active', i === idx);
+        if (i === idx) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
+      });
       swIdx = idx;
-
-      buildTrack(idx);
+      revealYear();
       fitCardSmTitles();
+    };
 
-      var siteH    = (document.getElementById('site-header') || {}).offsetHeight || 52;
-      var archiveH = (document.getElementById('archive-header') || {}).offsetHeight || 40;
-      var stageTop = swStage.getBoundingClientRect().top + window.scrollY;
-      if (outgoing) {
-        window.scrollTo({ top: stageTop - siteH - archiveH - 8, behavior: 'smooth' });
-      }
-    }
+    // After a deliberate change, return to the top of the grid if scrolled past it
+    var scrollToStage = function() {
+      var target = swStage.getBoundingClientRect().top + window.scrollY
+        - switcher.getBoundingClientRect().bottom - 20;
+      if (window.scrollY > target) window.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+    };
 
-    // Keyboard left/right navigation
-    document.addEventListener('keydown', function(e) {
-      if (!document.getElementById('year-switcher')) return;
-      if (e.key === 'ArrowLeft'  && swIdx > 0)                   swShow(swIdx - 1);
-      if (e.key === 'ArrowRight' && swIdx < swYears.length - 1)  swShow(swIdx + 1);
+    swLinks.forEach(function(link, i) {
+      link.addEventListener('click', function(e) {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // let the browser open a new tab
+        e.preventDefault();
+        if (i === swIdx) return;
+        history.pushState(null, '', link.getAttribute('href'));
+        swShow(i);
+        scrollToStage();
+      });
     });
 
-    swShow(0);
+    // Back / forward, or a hand-edited address
+    var syncFromHash = function() {
+      var i = indexFromHash();
+      swShow(i === -1 ? 0 : i);
+    };
+    window.addEventListener('popstate', syncFromHash);
+    window.addEventListener('hashchange', syncFromHash);
+
+    // Keyboard left/right navigation (replaces the entry so Back is not flooded)
+    document.addEventListener('keydown', function(e) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      var step = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+      var next = swIdx + step;
+      if (!step || next < 0 || next >= swLinks.length) return;
+      e.preventDefault();
+      history.replaceState(null, '', swLinks[next].getAttribute('href'));
+      if (switcher.contains(document.activeElement)) swLinks[next].focus({ preventScroll: true });
+      swShow(next);
+      scrollToStage();
+    });
+
+    window.addEventListener('resize', revealYear);
+    syncFromHash();
   }
 
   // ---------- Image Lightbox ----------

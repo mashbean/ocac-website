@@ -452,7 +452,7 @@ img { max-width: 100%; height: auto; display: block; }
   font-family: var(--font-en);
   font-size: 12px;
   font-weight: 400;
-  color: var(--color-text-light);
+  color: var(--color-text-muted);
   letter-spacing: 0.3px;
 }
 
@@ -521,93 +521,66 @@ img { max-width: 100%; height: auto; display: block; }
   z-index: 1;
   margin-bottom: 0;
 }
-/* Archive header sits above backdrop inside the same stacking context */
-.archive-header {
+/* Archive header: title row + full year list.
+   The title row slides under the site header on scroll; only the years stay pinned. */
+.archive-sticky--years { top: calc(58px - 40px); }
+.archive-sticky .archive-header {
+  display: block;
+  height: auto;
+  padding: 0;
+}
+.archive-heading {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--space-6);
-  position: relative;
-  z-index: 1;
-  margin-bottom: 0;
+  gap: var(--space-4);
+  height: 40px;
+  padding: 6px var(--space-5) 0;
 }
-
-
-/* Year switcher: ‹  2025  › */
-.year-switcher {
-  display: flex;
-  align-items: center;
-  margin-left: auto;
-  position: relative;
+.year-hint {
+  display: none;
+  font-size: 12px;
+  color: var(--color-text-muted);
 }
-
-/* Keyboard hint tooltip — desktop hover only */
 @media (hover: hover) and (min-width: 641px) {
-  .year-switcher::after {
-    content: '也可以使用鍵盤 ← → 切換年份';
-    position: absolute;
-    top: calc(100% + 10px);
-    right: 0;
-    background: var(--color-surface);
-    color: var(--color-text-muted);
-    font-size: 12px;
-    line-height: 1.5;
-    white-space: nowrap;
-    padding: 7px 12px;
-    border-radius: 8px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.18);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.18s var(--ease);
-    z-index: 200;
-  }
-  .year-switcher:hover::after {
-    opacity: 1;
-  }
+  .year-hint { display: block; }
 }
 
-.year-track {
+/* Year list: every year is one click away; scrolls sideways when it does not fit */
+.year-switcher {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 4px var(--space-2) 6px;
+}
+.year-switcher::-webkit-scrollbar { display: none; }
+.year-list {
   display: flex;
+  list-style: none;
+  width: 100%;
+  min-width: max-content;
+}
+.year-list li { flex: 1 0 auto; max-width: 72px; }
+.year-link {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 0 2px;
-}
-
-.year-sep-dot {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--color-text);
-  flex-shrink: 0;
-  pointer-events: none;
-}
-
-.year-dot {
-  margin: 0 3px;
-  border-radius: 100px;
-  border: none;
-  cursor: pointer;
-  padding: 3px 10px;
+  justify-content: center;
+  min-width: 46px;
+  height: 44px;
+  border-radius: var(--card-radius);
   font-family: var(--font-en);
-  font-size: var(--fs-eyebrow);
-  font-weight: 700;
-  letter-spacing: var(--ls-label);
-  text-transform: uppercase;
-  white-space: nowrap;
-  background: var(--color-border);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
   color: var(--color-text-muted);
   transition: background 0.18s var(--ease), color 0.18s var(--ease);
 }
-.year-dot:not(.is-active):hover {
-  background: var(--color-text-muted);
-  color: var(--color-white);
-}
-.year-dot:not(.is-active):active {
-  transform: scale(0.96);
-}
-.year-dot.is-active {
-  background: var(--color-text);
-  color: var(--color-white);
-  cursor: default;
-}
+.year-num   { font-size: 13px; font-weight: 700; }
+.year-count { font-size: 11px; }
+.year-link:hover { opacity: 1; background: var(--color-bg); color: var(--color-text); }
+.year-link.is-active { background: var(--color-text); color: var(--color-white); }
+.year-link:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.year-link.is-active:focus-visible { outline-color: var(--color-accent); }
 
 /* Year stage — content area that switches */
 .year-stage {
@@ -1058,10 +1031,9 @@ img { max-width: 100%; height: auto; display: block; }
   .site-header { padding-left: 16px; padding-right: 16px; }
   .site-logo .logo-mark { height: 28px; }
 
-  /* Year switcher — compact on mobile */
-  .year-track  { gap: 1px; padding: 0 1px; }
-  .year-sep-dot { width: 2px; height: 2px; }
-  .year-dot    { font-size: 8px; padding: 2px 5px; margin: 0; }
+  /* Year list — larger touch targets on mobile */
+  .year-link { min-width: 52px; }
+  .year-num  { font-size: 14px; }
 
   /* Nav collapses to right-side drawer on mobile */
   .site-nav {

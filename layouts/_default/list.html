@@ -2,17 +2,27 @@
 <div class="section-page">
   {{ $grouped := .Pages.GroupByDate "2006" }}
 
-  {{/* Build ordered year list for the switcher */}}
-  {{ $years := slice }}
-  {{ range $grouped }}{{ $years = $years | append .Key }}{{ end }}
-
-  <div class="archive-sticky">
+  <div class="archive-sticky archive-sticky--years">
     <div class="archive-backdrop"></div>
     <div class="page-header archive-header" id="archive-header">
-      <h1 class="page-title">{{ .Title }}</h1>
-      <div class="year-switcher" id="year-switcher" data-years="{{ delimit $years "," }}">
-        <div class="year-track" id="year-track"></div>
+      <div class="archive-heading">
+        <h1 class="page-title">{{ .Title }}</h1>
+        <p class="year-hint">{{ if eq .Lang "en" }}Use ← → keys to change year{{ else }}可用鍵盤 ← → 切換年份{{ end }}</p>
       </div>
+      {{/* 完整年份列表：連結帶 #年份，可分享，返回時也會保留 */}}
+      <nav class="year-switcher" id="year-switcher" aria-label="{{ if eq .Lang "en" }}Years{{ else }}年份{{ end }}">
+        <ul class="year-list">
+          {{ range $grouped }}
+          {{ $count := len .Pages }}
+          <li>
+            <a class="year-link" href="#{{ .Key }}" data-year="{{ .Key }}" aria-label="{{ if eq $.Lang "en" }}{{ .Key }}, {{ $count }} {{ if eq $count 1 }}entry{{ else }}entries{{ end }}{{ else }}{{ .Key }} 年，{{ $count }} 篇{{ end }}">
+              <span class="year-num">{{ .Key }}</span>
+              <span class="year-count">{{ $count }}</span>
+            </a>
+          </li>
+          {{ end }}
+        </ul>
+      </nav>
     </div>
   </div>
 
